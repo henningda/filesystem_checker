@@ -43,7 +43,7 @@ func (x *FilesystemChecker) Check(timeout time.Duration) func() *LivenessCheck {
 		verboseLog("Starting liveness check of %s", x.directory)
 		err := CheckViaSubprocess(x.directory)
 		verboseLog("Ended liveness check of %s", x.directory)
-		lc.duration = float64(time.Now().Sub(start)) / 1000000000
+		lc.duration = float64(time.Since(start)) / 1000000000
 		if err != nil {
 			lc.err = true
 			log.Printf("Error: checker subprocess for %s failed: (%T) %s", x.directory, err, err)

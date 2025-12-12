@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -29,10 +30,10 @@ type metricsElement struct {
 }
 
 func (m metricsElement) String() string {
-	mt := strings.Replace(
-		strings.Replace(
-			strings.Replace(m.Mountpoint, "\\", "\\\\", -1),
-			"\n", "\\n", -1), "\"", "\\\"", -1)
+	mt := strings.ReplaceAll(
+		strings.ReplaceAll(
+			strings.ReplaceAll(m.Mountpoint, "\\", "\\\\"),
+			"\n", "\\n"), "\"", "\\\"")
 	return fmt.Sprintf("%s {mountpoint=\"%s\"} %f\n", m.Name, mt, m.Value)
 }
 
@@ -60,11 +61,14 @@ func (m *metricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, fs := range fslist {
 		check := waits[fs]()
 		for _, elm := range []*metricsElement{
-			&metricsElement{"vfs_filesystem_error", fs.directory, boolToFloat(check.err)},
-			&metricsElement{"vfs_filesystem_live", fs.directory, boolToFloat(check.live)},
-			&metricsElement{"vfs_filesystem_scan_duration_seconds", fs.directory, check.duration},
+			{"vfs_filesystem_error", fs.directory, boolToFloat(check.err)},
+			{"vfs_filesystem_live", fs.directory, boolToFloat(check.live)},
+			{"vfs_filesystem_scan_duration_seconds", fs.directory, check.duration},
 		} {
-			fmt.Fprintf(w, "%s", elm)
+			_, err := fmt.Fprintf(w, "%s", elm)
+			if err != nil {
+				log.Printf("Error: failed writing response")
+			}
 		}
 	}
 }
@@ -78,15 +82,21 @@ func Server(listenAddr string, collectTimeout time.Duration, directories []strin
 		MaxHeaderBytes: 4096,
 	}
 	http.Handle("/metrics", &metricsHandler{collectTimeout, directories})
-	//http.HandleFunc("/quitquitquit", func(http.ResponseWriter, *http.Request) { os.Exit(0) })
+
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`<html>
+		_, err := w.Write([]byte(`<html>
   <head><title>filesystem checker exporter</title></head>
   <body>
     <H1>filesystem checker exporter</H1>
     <p><a href="/metrics">Metrics</a></p>
   </body>
 </html>`))
+		if err != nil {
+			log.Printf("Error: failed writing body response")
+		}
 	})
-	srv.ListenAndServe()
+
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Panic(err)
+	}
 }

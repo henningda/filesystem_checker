@@ -15,7 +15,6 @@
 package main
 
 import (
-	"io/ioutil"
 	"os"
 	"strings"
 	"syscall"
@@ -24,9 +23,9 @@ import (
 func CheckViaSubprocess(path string) error {
 	var err error
 	if strings.HasSuffix(path, "/") {
-		_, err = ioutil.ReadDir(path)
+		_, err = os.ReadDir(path)
 	} else {
-		_, err = ioutil.ReadFile(path)
+		_, err = os.ReadFile(path)
 	}
 
 	if err != nil {
