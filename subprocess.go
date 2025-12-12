@@ -17,7 +17,6 @@ package main
 import (
 	"os"
 	"strings"
-	"syscall"
 )
 
 func CheckViaSubprocess(path string) error {
@@ -28,19 +27,5 @@ func CheckViaSubprocess(path string) error {
 		_, err = os.ReadFile(path)
 	}
 
-	if err != nil {
-		if os.IsPermission(err) {
-			// Permission denied indicates the file system is alive.
-			// We return zero, as if the check had passed.
-			return nil
-		} else if serr, ok := err.(*os.SyscallError); ok && (serr.Err == syscall.ENOTDIR) {
-			// Is not a directory indicates the file system is alive
-			// We return zero, as if the check had passed.
-			return nil
-		}
-
-		return err
-	}
-
-	return nil
+	return err
 }
