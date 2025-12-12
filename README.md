@@ -13,23 +13,23 @@ the test result will not be faithful.
 
 This exporter exports three metrics:
 
-- `vfs_filesystem_live`: a gauge 1 or 0 whether the file system has
+- `filesystem_checker_live`: a gauge 1 or 0 whether the file system has
   responded to `readdir()` or `read()` without hanging under the
   timeout specified on the command line (default 5 seconds).
-- `vfs_filesystem_error`: a gauge 1 or 0 whether the file system has
+- `filesystem_checker_error`: a gauge 1 or 0 whether the file system has
   failed to `readdir()` or `read()` in the last check.
-- `vfs_filesystem_scan_duration_seconds` a gauge measuring how long
+- `filesystem_checker_scan_duration_seconds` a gauge measuring how long
   the file system took to respond to the `readdir()` request, if
   it was responding at all.
 
 And one for directories only:
 
-- `vfs_filesystem_children`: a gauge showing the number of children
+- `filesystem_checker_children`: a gauge showing the number of children
   in a directory.
 
 ## Help
 
-Run `filesystem_liveness_exporter -?` to get information.
+Run `filesystem_checker -?` to get information.
 
 The command line parameters that can be used are:
 
