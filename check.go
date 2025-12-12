@@ -16,6 +16,7 @@ package main
 
 import (
 	"log"
+	"strings"
 	"time"
 )
 
@@ -29,6 +30,7 @@ type FilesystemChecker struct {
 type LivenessCheck struct {
 	err      bool
 	live     bool
+	children int
 	duration float64
 }
 
@@ -41,13 +43,16 @@ func (x *FilesystemChecker) Check(timeout time.Duration) func() *LivenessCheck {
 
 	go func() {
 		verboseLog("Starting liveness check of %s", x.directory)
-		err := CheckViaSubprocess(x.directory)
+		children, err := CheckViaSubprocess(x.directory)
 		verboseLog("Ended liveness check of %s", x.directory)
 		lc.duration = float64(time.Since(start)) / 1000000000
 		if err != nil {
 			lc.err = true
 			log.Printf("Error: checker subprocess for %s failed: (%T) %s", x.directory, err, err)
 		} else {
+			if strings.HasSuffix(x.directory, "/") {
+				lc.children = children
+			}
 			lc.live = true
 		}
 		doneChan <- lc

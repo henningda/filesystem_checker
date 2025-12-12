@@ -19,13 +19,16 @@ import (
 	"strings"
 )
 
-func CheckViaSubprocess(path string) error {
+func CheckViaSubprocess(path string) (int, error) {
 	var err error
+	var children int
 	if strings.HasSuffix(path, "/") {
-		_, err = os.ReadDir(path)
+		var entries []os.DirEntry
+		entries, err = os.ReadDir(path)
+		children = len(entries)
 	} else {
 		_, err = os.ReadFile(path)
 	}
 
-	return err
+	return children, err
 }

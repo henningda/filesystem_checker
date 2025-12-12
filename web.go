@@ -60,11 +60,18 @@ func (m *metricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, fs := range fslist {
 		check := waits[fs]()
-		for _, elm := range []*metricsElement{
+
+		elements := []*metricsElement{
 			{"vfs_filesystem_error", fs.directory, boolToFloat(check.err)},
 			{"vfs_filesystem_live", fs.directory, boolToFloat(check.live)},
 			{"vfs_filesystem_scan_duration_seconds", fs.directory, check.duration},
-		} {
+		}
+
+		if strings.HasSuffix(fs.directory, "/") {
+			elements = append(elements, &metricsElement{"vfs_filesystem_children", fs.directory, float64(check.children)})
+		}
+
+		for _, elm := range elements {
 			_, err := fmt.Fprintf(w, "%s", elm)
 			if err != nil {
 				log.Printf("Error: failed writing response")

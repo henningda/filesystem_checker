@@ -22,6 +22,11 @@ This exporter exports three metrics:
   the file system took to respond to the `readdir()` request, if
   it was responding at all.
 
+And one for directories only:
+
+- `vfs_filesystem_children`: a gauge showing the number of children
+  in a directory.
+
 ## Help
 
 Run `filesystem_liveness_exporter -?` to get information.
