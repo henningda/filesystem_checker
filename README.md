@@ -1,43 +1,118 @@
-# Filesystem liveness exporter
+# Filesystem checker
 
-This is an extremely simple filesystem liveness exporter for
-[Prometheus](https://prometheus.io/) that checks for hung filesystems
-and emits the result of those checks as metrics to your Prometheus
-master or other monitoring system.
+A small filesystem checker and [Prometheus](https://prometheus.io/) exporter
+that checks whether the paths you give it still respond, and emits the result
+of those checks as metrics to your Prometheus server or other monitoring
+system.
 
-Checks are performed in goroutines, a goroutine per filesystem each, to
-prevent the exporter from hanging. If your filesystem responds to
-`readdir()` on its mount point when the underlying backing device is
-unresponsive (for example, because the `readdir()` is cached), then
-the test result will not be faithful.
+It is based on
+[teralytics/filesystem_liveness_exporter](https://github.com/teralytics/filesystem_liveness_exporter),
+with the mount-point discovery replaced by explicitly listed paths. See
+[Differences from the original](#differences-from-the-original) below.
 
-This exporter exports three metrics:
+Every path you pass on the command line is checked on each scrape of
+`/metrics`. Checks are performed concurrently, one goroutine per path, so a
+single unresponsive path does not delay the checks of the others.
 
-- `filesystem_checker_live`: a gauge 1 or 0 whether the file system has
-  responded to `readdir()` or `read()` without hanging under the
-  timeout specified on the command line (default 5 seconds).
-- `filesystem_checker_error`: a gauge 1 or 0 whether the file system has
-  failed to `readdir()` or `read()` in the last check.
-- `filesystem_checker_scan_duration_seconds` a gauge measuring how long
-  the file system took to respond to the `readdir()` request, if
-  it was responding at all.
+If your filesystem responds to `readdir()` on a directory when the underlying
+backing device is unresponsive (for example, because the `readdir()` is
+cached), then the test result will not be faithful.
 
-And one for directories only:
+## Usage
 
-- `filesystem_checker_children`: a gauge showing the number of children
-  in a directory.
+Paths are passed as positional arguments. The trailing slash decides how a
+path is checked:
 
-## Help
+- a path ending in `/` is treated as a directory and checked with `readdir()`,
+- any other path is treated as a file and checked with `read()`.
 
-Run `filesystem_checker -?` to get information.
+```sh
+filesystem_checker -web.listen-address :10458 \
+  /mnt/nfs-share/ /mnt/cephfs/ /mnt/nfs-share/canary.txt
+```
 
-The command line parameters that can be used are:
+Metrics are then available at `http://localhost:10458/metrics`.
 
-- -check.timeout: specify how many seconds the exporter should wait
-  for filesystem responses.
-- -web.listen-address: a standard host:port or :port address to
-  listen on.
-- -verbose: whether to print verbose liveness checks.
+Run `filesystem_checker -?` to get information on the flags:
+
+- `-check.timeout`: seconds the HTTP server allows for a scrape to complete
+  (default 5, added on top of a 5 second base write timeout).
+- `-web.listen-address`: a standard `host:port` or `:port` address to
+  listen on (default `:10458`).
+- `-verbose`: whether to print verbose liveness checks on standard error.
+
+A minimal Prometheus scrape configuration:
+
+```yaml
+scrape_configs:
+  - job_name: filesystem_checker
+    static_configs:
+      - targets: ['localhost:10458']
+```
+
+## Metrics
+
+Every metric carries a `mountpoint` label holding the checked path exactly as
+it was given on the command line.
+
+For every checked path:
+
+- `filesystem_checker_live`: a gauge, 1 or 0, whether the path responded to
+  `readdir()` or `read()`.
+- `filesystem_checker_error`: a gauge, 1 or 0, whether the path failed to
+  `readdir()` or `read()` in the last check.
+- `filesystem_checker_scan_duration_seconds`: a gauge measuring how long the
+  path took to respond, if it responded at all.
+
+And, for directories only (paths ending in `/`):
+
+- `filesystem_checker_children`: a gauge showing the number of entries in the
+  directory.
+
+## Building
+
+The program is plain Go with no external dependencies:
+
+```sh
+go build
+```
+
+To cross-compile for Linux, as the checked-in
+`filesystem_checker_linuxamd64` binary was built:
+
+```sh
+GOOS=linux GOARCH=amd64 go build -o filesystem_checker_linuxamd64
+```
+
+## Differences from the original
+
+Compared to
+[teralytics/filesystem_liveness_exporter](https://github.com/teralytics/filesystem_liveness_exporter):
+
+- **Explicit paths instead of mount point discovery.** The original scanned
+  the mount table and checked every mounted filesystem of a matching type.
+  This version checks exactly the paths passed as arguments, so the
+  `-check.fstypes` and `-check.read-file` flags are gone along with the
+  mount-table parsing code.
+- **Files and directories in one run.** The original checked either the mount
+  points or one file name under each mount point. Here the trailing slash on
+  each argument selects `readdir()` or `read()` per path, so both kinds of
+  check can be mixed in a single invocation.
+- **Renamed metrics.** `vfs_filesystem_live`, `vfs_filesystem_error` and
+  `vfs_filesystem_scan_duration_seconds` are now `filesystem_checker_live`,
+  `filesystem_checker_error` and `filesystem_checker_scan_duration_seconds`.
+- **New metric.** `filesystem_checker_children` reports the number of entries
+  found in each checked directory.
+- **Checks run in-process.** The original re-executed its own binary as a
+  subprocess per check and killed it when the timeout expired. This version
+  performs the check directly in a goroutine, which means `-check.timeout`
+  no longer aborts a hung check, it only extends the HTTP write timeout of
+  the scrape. A permanently hung path leaks the goroutine that is blocked on
+  it; the exporter itself keeps serving.
+- **Errors are reported as errors.** The original treated `EPERM` and
+  `ENOTDIR` as evidence that the filesystem was alive. Since the paths are
+  now chosen explicitly, those results mean the check did not do what was
+  asked, and they are reported as failures instead.
 
 ## License
 
