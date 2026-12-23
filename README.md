@@ -11,8 +11,11 @@ with the mount-point discovery replaced by explicitly listed paths. See
 [Differences from the original](#differences-from-the-original) below.
 
 Every path you pass on the command line is checked on each scrape of
-`/metrics`. Checks are performed concurrently, one goroutine per path, so a
-single unresponsive path does not delay the checks of the others.
+`/metrics`. Checks are performed concurrently, one goroutine per path, and a
+scrape waits at most `-check.timeout` seconds for them, so a single
+unresponsive path neither delays the checks of the others nor makes the whole
+scrape time out. A path that has not answered by then is reported as failed
+and timed out.
 
 If your filesystem responds to `readdir()` on a directory when the underlying
 backing device is unresponsive (for example, because the `readdir()` is
@@ -35,8 +38,10 @@ Metrics are then available at `http://localhost:10458/metrics`.
 
 Run `filesystem_checker -?` to get information on the flags:
 
-- `-check.timeout`: seconds the HTTP server allows for a scrape to complete
-  (default 5, added on top of a 5 second base write timeout).
+- `-check.timeout`: seconds a scrape waits for each check before it reports
+  the path as failed and timed out (default 5). Keep it below the scrape
+  timeout of Prometheus (10 seconds by default). The HTTP write timeout is 5
+  seconds more than this.
 - `-web.listen-address`: a standard `host:port` or `:port` address to
   listen on (default `:10458`).
 - `-verbose`: whether to print verbose liveness checks on standard error.
@@ -61,8 +66,12 @@ For every checked path:
   `readdir()` or `read()`.
 - `filesystem_checker_error`: a gauge, 1 or 0, whether the path failed to
   `readdir()` or `read()` in the last check.
+- `filesystem_checker_timed_out`: a gauge, 1 or 0, whether the check had not
+  returned within `-check.timeout`. A timed-out path also has
+  `filesystem_checker_error` 1 and `filesystem_checker_live` 0.
 - `filesystem_checker_scan_duration_seconds`: a gauge measuring how long the
-  path took to respond, if it responded at all.
+  path took to respond. For a path that timed out, it is how long its check
+  has been running, so it keeps growing while the path hangs.
 
 And, for directories only (paths ending in `/`):
 
@@ -105,10 +114,13 @@ Compared to
   found in each checked directory.
 - **Checks run in-process.** The original re-executed its own binary as a
   subprocess per check and killed it when the timeout expired. This version
-  performs the check directly in a goroutine, which means `-check.timeout`
-  no longer aborts a hung check, it only extends the HTTP write timeout of
-  the scrape. A permanently hung path leaks the goroutine that is blocked on
-  it; the exporter itself keeps serving.
+  performs the check directly in a goroutine. A read that hangs in the
+  kernel cannot be aborted, so a hung check is left running, and a scrape
+  stops waiting for it after `-check.timeout` and reports the path as timed
+  out. Later scrapes do not start another check of that path while the hung
+  one is still running; they wait for that one, again for at most
+  `-check.timeout`. A path that hangs for good therefore holds one goroutine
+  and one thread, not one more for every scrape.
 - **Errors are reported as errors.** The original treated `EPERM` and
   `ENOTDIR` as evidence that the filesystem was alive. Since the paths are
   now chosen explicitly, those results mean the check did not do what was

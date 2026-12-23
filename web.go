@@ -45,25 +45,24 @@ func boolToFloat(b bool) float64 {
 }
 
 type metricsHandler struct {
-	timeout     time.Duration
-	directories []string
+	timeout  time.Duration
+	checkers []*FilesystemChecker
 }
 
 func (m *metricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	fslist := []*FilesystemChecker{}
-	for _, fs := range m.directories {
-		fslist = append(fslist, &FilesystemChecker{fs})
+	// Start all checks first, so that they run at the same time and the
+	// scrape waits for at most one timeout in all.
+	waits := make([]func() *LivenessCheck, len(m.checkers))
+	for i, fs := range m.checkers {
+		waits[i] = fs.Check(m.timeout)
 	}
-	waits := make(map[*FilesystemChecker]func() *LivenessCheck)
-	for _, fs := range fslist {
-		waits[fs] = fs.Check(m.timeout)
-	}
-	for _, fs := range fslist {
-		check := waits[fs]()
+	for i, fs := range m.checkers {
+		check := waits[i]()
 
 		elements := []*metricsElement{
 			{"filesystem_checker_error", fs.directory, boolToFloat(check.err)},
 			{"filesystem_checker_live", fs.directory, boolToFloat(check.live)},
+			{"filesystem_checker_timed_out", fs.directory, boolToFloat(check.timedOut)},
 			{"filesystem_checker_scan_duration_seconds", fs.directory, check.duration},
 		}
 
@@ -88,7 +87,11 @@ func Server(listenAddr string, collectTimeout time.Duration, directories []strin
 		WriteTimeout:   (5 * time.Second) + collectTimeout,
 		MaxHeaderBytes: 4096,
 	}
-	http.Handle("/metrics", &metricsHandler{collectTimeout, directories})
+	checkers := make([]*FilesystemChecker, len(directories))
+	for i, d := range directories {
+		checkers[i] = NewFilesystemChecker(d)
+	}
+	http.Handle("/metrics", &metricsHandler{collectTimeout, checkers})
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		_, err := w.Write([]byte(`<html>

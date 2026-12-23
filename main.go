@@ -21,7 +21,7 @@ import (
 )
 
 var webListenAddressFlag = flag.String("web.listen-address", ":10458", "address on which to expose metrics and logs")
-var timeoutFlag = flag.Int("check.timeout", 5, "seconds to wait until declaring a liveness check failed")
+var timeoutFlag = flag.Int("check.timeout", 5, "seconds a scrape waits for each check before it reports the path as failed and timed out")
 var verboseFlag = flag.Bool("verbose", false, "print liveness check progress on standard error")
 
 func verboseLog(str string, args ...interface{}) {
